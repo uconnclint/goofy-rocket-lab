@@ -1,0 +1,26 @@
+# .assetsignore — Cloudflare Workers static-assets ignore list (gitignore-style syntax), read
+# from the root of the deployed assets directory (wrangler.toml's [assets].directory = "./dist").
+# Vite copies everything in public/ verbatim to the root of dist/ on every build, so this file —
+# not a hand-placed dist/.assetsignore — is what actually governs uploads. Confirmed against
+# Cloudflare's docs: .assetsignore must live in the assets directory itself
+# (https://developers.cloudflare.com/workers/static-assets/binding/), NOT next to wrangler.toml —
+# this repo's old root-level .assetsignore sat next to wrangler.toml and was therefore never
+# actually read by Wrangler once [assets].directory became "./dist".
+#
+# Adapted from clint-engine/templates/assetsignore (v0.1.2 canonical list): dropped
+# `wrangler.toml` (it lives at the repo root, which Vite never copies into dist/, so that line
+# could never match anything here) and the raw-game-specific `voice`/`tools/`/`docs/`/
+# `art/img/*.png` entries (no such folders exist under this game's public/). Added
+# `assets/source/`, this game's actual uncompressed art masters (public/assets/source/*.png) —
+# nothing in the game ever loads them (see App.tsx's assetUrl() calls, which only ever reference
+# the compressed siblings), so shipping them was wasted bandwidth on every deploy.
+**/.wrangler
+**/node_modules
+**/.git
+**/.DS_Store
+**/.env
+.claude
+*.zip
+*.md
+.assetsignore
+assets/source/

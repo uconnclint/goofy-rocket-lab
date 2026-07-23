@@ -1,0 +1,28 @@
+# _headers — Cloudflare response headers, read from the root of the deployed assets directory
+# (wrangler.toml's [assets].directory = "./dist"). Vite copies everything in public/ verbatim to
+# the root of dist/ on every build, so this file — not a hand-placed dist/_headers — is what
+# actually ships (https://developers.cloudflare.com/workers/static-assets/headers/: "_headers
+# can go directly into your static assets directory").
+#
+# Adapted from clint-engine/templates/_headers (v0.1.2), which assumes a raw, unbundled
+# ES-module game served straight from its repo root (/src/*, /engine/core/*,
+# /engine/phaser/vendor/*, one rule per source directory). This game is bundled by Vite instead —
+# game code AND the synced engine/ tree are inlined together into the hashed dist/assets/*.js
+# chunk at build time, so there is no standalone /engine/* or /src/* path in the deployed output
+# to write a rule for. Same two owning rules as the template, scoped to what dist/ actually
+# contains; see that template's own header comment for why rules must never overlap.
+
+# Vite's hashed JS/CSS chunks (dist/assets/index-*.js, index-*.css) are content-addressed —
+# safe to cache forever. This game's art (copied verbatim from public/assets/, unhashed) shares
+# this path; re-export art under a new filename if it ever changes, so a fix isn't hidden behind
+# this immutable rule for as long as a player's browser holds the old file.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Entry points — always revalidate so a redeploy is visible on the next load instead of sitting
+# behind a stale cache with no service worker to bust it.
+/
+  Cache-Control: public, max-age=0, must-revalidate
+
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
