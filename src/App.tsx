@@ -30,17 +30,9 @@ import {
 } from "./game/data";
 import { buildTags, calculateTotals, meterPercent, simulateLaunch } from "./game/simulation";
 import type { Badge, BuildTotals, LaunchOutcome, Mission, Prediction, RocketBuild, RocketSlot } from "./game/types";
+import { loadSavedState, persistBuildReset, persistLaunch, type LaunchRecord } from "./engine-bridge";
 
 type View = "missions" | "build" | "launch" | "result";
-
-interface LaunchRecord {
-  id: number;
-  mission: string;
-  success: boolean;
-  changedSlot: RocketSlot | "fresh";
-  changedPart: string;
-  diagnosis: string;
-}
 
 const missionHints: Record<string, string> = {
   "sandwich-moonish": "Bring sandwich parts. Too much wobble makes crumb weather.",
@@ -142,10 +134,12 @@ export default function App() {
   const [build, setBuild] = useState<RocketBuild>(defaultBuild);
   const [prediction, setPrediction] = useState<Prediction>("probably-fine");
   const [outcome, setOutcome] = useState<LaunchOutcome | null>(null);
-  const [launchHistory, setLaunchHistory] = useState<LaunchRecord[]>([]);
-  const [lastLaunchBuild, setLastLaunchBuild] = useState<RocketBuild | null>(null);
-  const [earnedBadgeIds, setEarnedBadgeIds] = useState<Set<string>>(() => new Set());
-  const [completedMissionIds, setCompletedMissionIds] = useState<Set<string>>(() => new Set());
+  const [launchHistory, setLaunchHistory] = useState<LaunchRecord[]>(() => loadSavedState().launchHistory);
+  const [lastLaunchBuild, setLastLaunchBuild] = useState<RocketBuild | null>(() => loadSavedState().lastLaunchBuild);
+  const [earnedBadgeIds, setEarnedBadgeIds] = useState<Set<string>>(() => loadSavedState().earnedBadgeIds);
+  const [completedMissionIds, setCompletedMissionIds] = useState<Set<string>>(
+    () => loadSavedState().completedMissionIds,
+  );
   const [newBadgeIds, setNewBadgeIds] = useState<string[]>([]);
   const totals = useMemo(() => calculateTotals(build), [build]);
   const labLevel = Math.min(3, Math.floor(launchHistory.length / 2) + (launchHistory.some((record) => record.success) ? 1 : 0));
@@ -198,6 +192,7 @@ export default function App() {
     setPrediction("probably-fine");
     setOutcome(null);
     setLastLaunchBuild(null);
+    persistBuildReset();
     setView("build");
   }
 
@@ -206,30 +201,43 @@ export default function App() {
     const changedSlot = getChangedSlot(lastLaunchBuild, build);
     const changedPart = changedSlot === "fresh" ? "First build" : getPart(build[changedSlot]).name;
     const nextBadgeIds = getNewBadgeIds(selectedMission, build, totals, nextOutcome, earnedBadgeIds);
+    // Computed once (not a functional setState updater) so the exact same "next" value can be
+    // handed to both setEarnedBadgeIds/setCompletedMissionIds below AND persistLaunch() — storage
+    // and on-screen state are built from one source, never two separate reads of "current".
+    const nextEarnedBadgeIds =
+      nextBadgeIds.length > 0 ? new Set([...earnedBadgeIds, ...nextBadgeIds]) : earnedBadgeIds;
+    const nextCompletedMissionIds = nextOutcome.success
+      ? new Set([...completedMissionIds, selectedMission.id])
+      : completedMissionIds;
+    const nextLaunchHistory = [
+      {
+        id: Date.now(),
+        mission: selectedMission.shortTitle,
+        success: nextOutcome.success,
+        changedSlot,
+        changedPart,
+        diagnosis: nextOutcome.diagnosis,
+      },
+      ...launchHistory,
+    ].slice(0, 5);
 
     setOutcome(nextOutcome);
     setNewBadgeIds(nextBadgeIds);
     if (nextBadgeIds.length > 0) {
-      setEarnedBadgeIds((current) => new Set([...current, ...nextBadgeIds]));
+      setEarnedBadgeIds(nextEarnedBadgeIds);
     }
     if (nextOutcome.success) {
-      setCompletedMissionIds((current) => new Set([...current, selectedMission.id]));
+      setCompletedMissionIds(nextCompletedMissionIds);
     }
     setLastLaunchBuild(build);
-    setLaunchHistory((current) =>
-      [
-        {
-          id: Date.now(),
-          mission: selectedMission.shortTitle,
-          success: nextOutcome.success,
-          changedSlot,
-          changedPart,
-          diagnosis: nextOutcome.diagnosis,
-        },
-        ...current,
-      ].slice(0, 5),
-    );
+    setLaunchHistory(nextLaunchHistory);
     setView("launch");
+    persistLaunch({
+      earnedBadgeIds: nextEarnedBadgeIds,
+      completedMissionIds: nextCompletedMissionIds,
+      launchHistory: nextLaunchHistory,
+      lastLaunchBuild: build,
+    });
     window.setTimeout(() => {
       setView((current) => (current === "launch" ? "result" : current));
     }, nextOutcome.flightTimeMs + 650);
